@@ -6,6 +6,8 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 
+import static org.springframework.data.redis.core.RedisCommand.TTL;
+
 @Service
 @RequiredArgsConstructor
 public class IdempotencyService {
@@ -13,12 +15,11 @@ public class IdempotencyService {
     private final StringRedisTemplate redisTemplate;
 
     public boolean isDuplicate(String requestId) {
-        return redisTemplate.hasKey(requestId);
-}
+        return Boolean.TRUE.equals(redisTemplate.hasKey(requestId));
+    }
 
     public void markProcessed(String requestId) {
-        redisTemplate.opsForValue().set(requestId, "PROCESSED", Duration.ofMinutes(10));
-}
-
+        redisTemplate.opsForValue()
+                .set(requestId, "PROCESSED", TTL.ordinal());
     }
 }

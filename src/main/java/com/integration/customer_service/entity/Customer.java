@@ -3,8 +3,10 @@ package com.integration.customer_service.entity;
 import jakarta.persistence.*;
 import lombok.Data;
 
+import java.time.LocalDateTime;
+
 @Entity
-@Table(name = "customers")
+@Table(name = "CUSTOMER")
 @Data
 public class Customer {
 
@@ -12,8 +14,11 @@ public class Customer {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    private String externalId;
+    @Column(name = "CUSTOMER_ID", unique = true, nullable = false)
+    private String customerId;
+
     private String name;
     private String email;
-    private String integrationKey;
+    private Integer age;
+    private LocalDateTime createdAt;
 }

@@ -16,7 +16,7 @@ public class ExternalIntegrationService {
     )
     public void simulateExternalCall() {
         log.info("Calling external system...");
-        log.error("External system permanently failed after retries", ex);
+//        log.error("External system permanently failed after retries", ex);
         throw new RuntimeException("External system failed");
     }
 

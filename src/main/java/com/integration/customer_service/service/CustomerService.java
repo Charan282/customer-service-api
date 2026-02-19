@@ -1,21 +1,17 @@
 package com.integration.customer_service.service;
-import com.integration.customer_service.exception.DuplicateRequestException;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import com.integration.customer_service.integration.ExternalIntegrationService;
 
-
-import com.integration.customer_service.dto.CustomerRequest;
 import com.integration.customer_service.entity.Customer;
-import com.integration.customer_service.entity.ProcessedRequest;
+import com.integration.customer_service.event.CustomerEventProducer;
+import com.integration.customer_service.exception.ValidationException;
 import com.integration.customer_service.repository.CustomerRepository;
-import com.integration.customer_service.repository.ProcessedRequestRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataAccessException;
 import org.springframework.retry.annotation.Backoff;
+import org.springframework.retry.annotation.Recover;
 import org.springframework.retry.annotation.Retryable;
+import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
-import java.util.UUID;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -23,43 +19,54 @@ public class CustomerService {
 
     private final CustomerRepository customerRepository;
     private final IdempotencyService idempotencyService;
-    private final ExternalIntegrationService externalIntegrationService;
+    private final CustomerEventProducer eventProducer;
 
+    public Customer upsertCustomer(Customer customer, String requestId) {
 
-    @Transactional
-    public Customer upsertCustomer(CustomerRequest request, String requestId) {
-
-        // 1️⃣ Idempotency check
         if (idempotencyService.isDuplicate(requestId)) {
-           throw new DuplicateRequestException("Duplicate request detected");
+            throw new ValidationException("Duplicate request");
         }
 
+        Customer savedCustomer = customerRepository
+                .findByCustomerId(customer.getCustomerId())
+                .map(existing -> {
+                    existing.setName(customer.getName());
+                    existing.setEmail(customer.getEmail());
+                    existing.setAge(customer.getAge());
+                    return saveWithRetry(existing);
+                })
+                .orElseGet(() -> saveWithRetry(customer));
 
-        // 2️⃣ Check if customer exists
-        Customer customer = customerRepository
-                .findByExternalId(request.getExternalId())
-                .orElse(new Customer());
-
-        // 3️⃣ Set / Update fields
-        customer.setExternalId(request.getExternalId());
-        customer.setName(request.getName());
-        customer.setEmail(request.getEmail());
-
-        // 🔁 Simulate external system call with retry
-        externalIntegrationService.simulateExternalCall();
-
-
-
-        // Generate integration key only if new
-        if (customer.getIntegrationKey() == null) {
-            customer.setIntegrationKey(UUID.randomUUID().toString());
-        }
-
-        Customer savedCustomer = customerRepository.save(customer);
-        // Mark request as processed AFTER success
         idempotencyService.markProcessed(requestId);
+        eventProducer.publish(savedCustomer);
 
-        // 4️⃣ Store processed request
         return savedCustomer;
+    }
+
+    @Retryable(
+            value = DataAccessException.class,
+            maxAttempts = 3,
+            backoff = @Backoff(delay = 2000)
+    )
+    public Customer saveWithRetry(Customer customer) {
+        return customerRepository.save(customer);
+    }
+
+    @Recover
+    public Customer recover(DataAccessException ex, Customer customer) {
+        throw new RuntimeException("Database unavailable");
+    }
+
+    public Customer getCustomer(String customerId) {
+        return customerRepository.findByCustomerId(customerId)
+                .orElseThrow(() -> new ValidationException("Customer not found"));
+    }
+
+    public List<Customer> getAllCustomers() {
+        return customerRepository.findAll();
+    }
+
+    public void deleteCustomer(String customerId) {
+        customerRepository.delete(getCustomer(customerId));
     }
 }
